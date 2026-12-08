@@ -2,11 +2,13 @@
 
 <ul>
     {% for group in groups %}
-        {% for box in group.boxes %}
-            <li>
-                {{ box.product_name}}
-            </li>
-        {% endfor %}
+        <div>
+            {% for box in group.boxes %}
+                <li>
+                    {{ box.product_name}}
+                </li>
+            {% endfor %}
+        </div>
     {% endfor %}
     
     {% for box in boxes %}
