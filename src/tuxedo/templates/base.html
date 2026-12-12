@@ -9,6 +9,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
     {% tailwind_css %}
+    {# Swap 422 and 502 responses so form errors and failed workflow task starts show on the page. #}
+    <meta name="htmx-config" content='{"responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "422", "swap": true, "error": true}, {"code": "502", "swap": true, "error": true}, {"code": "[45]..", "swap": false, "error": true}, {"code": "...", "swap": false}]}'>
     {% htmx_script %}
     <link rel="stylesheet" href="{% static 'renderdemo/style.css' %}">
 </head>

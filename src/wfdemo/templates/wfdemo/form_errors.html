@@ -1,0 +1,2 @@
+{% if error %}<p class="text-red-700 my-2" role="alert">{{ error }}</p>{% endif %}
+{% for field in form %}{% for message in field.errors %}<p class="text-red-700 my-2" role="alert">{{ field.label }}: {{ message }}</p>{% endfor %}{% endfor %}

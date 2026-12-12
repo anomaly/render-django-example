@@ -131,3 +131,7 @@ STATIC_URL = "static/"
 # Destination for `collectstatic` (required in production, e.g. Render).
 # Must live outside STATICFILES_DIRS so collected files aren't re-collected.
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
+# Workflow tasks run by task name only in local development. On Render, the
+# task identifier has the format "{workflow-slug}/{task-name}".
+WORKFLOW_SLUG = None

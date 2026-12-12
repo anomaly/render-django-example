@@ -7,7 +7,7 @@ envVarGroups:
         sync: false
       - key: DJANGO_SETTINGS_MODULE
         value: renderdemo.settings.render
-      - key: LOGIRE_ENV
+      - key: LOGFIRE_ENVIRONMENT
         value: render
       - key: SECRET_KEY
         generateValue: true
@@ -41,6 +41,16 @@ projects:
                 fromDatabase:
                   name: django-render-demo-db
                   property: connectionString
+              # API key to start workflow task runs. Needs Workflows (Read)
+              # and Run workflow tasks (Run) permissions.
+              - key: RENDER_API_KEY
+                sync: false
+              # Render can add a suffix to the workflow slug, so read it from the workflow service.
+              - key: WORKFLOW_SLUG
+                fromService:
+                  type: workflow
+                  name: django-render-demo-workflows
+                  property: slug
               - key: WEB_CONCURRENCY
                 value: 4
           # Render Workflows - no service-level plan, compute is set per task in code

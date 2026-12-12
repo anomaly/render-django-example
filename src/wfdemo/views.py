@@ -1,68 +1,90 @@
-import os
+import logging
 from dataclasses import asdict
 
-from django.shortcuts import render
-from django.views.generic import TemplateView
+from django.views.generic import FormView, TemplateView
 from django.conf import settings
 
 from render import Render
-from render_sdk import TaskContext
-from wrapt import async_to_sync
+from render.client.errors import RenderError
 
+from wfdemo.forms import BoxCountForm, ConstraintsForm
 from wfdemo.models import Box
 from wfdemo.tasks.aggregate import GroupingConstraints
 
+logger = logging.getLogger(__name__)
+
 def _get_task_slug(task_name: str) -> str:
     """Return the identifier used to start a workflow task.
+
+    On Render, the identifier has the format "{workflow-slug}/{task-name}".
+    Local development uses the task name only.
     """
-    if not settings.DEBUG:
-        return f"django-render-demo-workflows/{task_name}"
+    if settings.WORKFLOW_SLUG:
+        return f"{settings.WORKFLOW_SLUG}/{task_name}"
     return task_name
 
-class AddBoxesView(TemplateView):
+class StartTaskFormView(FormView):
+    """Validate the form, start a workflow task, and render the template again.
+
+    Invalid input gets status 422. If the Render API rejects the request, the
+    view logs the error and shows it on the page with status 502.
+    """
+
+    task_name: str
+
+    def get_task_input(self, form) -> list:
+        raise NotImplementedError
+
+    def form_valid(self, form):
+        try:
+            task_run = Render().workflows.start_task(
+                _get_task_slug(self.task_name), self.get_task_input(form)
+            )
+        except RenderError:
+            logger.exception("Could not start workflow task %s", self.task_name)
+            return self.render_to_response(
+                self.get_context_data(
+                    form=form, error="Could not start the workflow task. Try again later."
+                ),
+                status=502,
+            )
+        return self.render_to_response(self.get_context_data(form=form, task_run=task_run))
+
+    def form_invalid(self, form):
+        return self.render_to_response(self.get_context_data(form=form), status=422)
+
+class AddBoxesView(StartTaskFormView):
     template_name = "wfdemo/boxes_add.html"
+    form_class = BoxCountForm
+    task_name = "populate_box_datas"
 
-    def post(self, request, *args, **kwargs):
-        num_boxes = int(request.POST.get("num_boxes"))
-        render_client = Render()
-        task_run = render_client.workflows.start_task(
-            _get_task_slug("populate_box_datas"), [num_boxes])
-        return render(request, self.template_name, {"task_run": task_run})
+    def get_task_input(self, form) -> list:
+        return [form.cleaned_data["num_boxes"]]
 
-class RemoveBoxesView(TemplateView):
+class RemoveBoxesView(StartTaskFormView):
     template_name = "wfdemo/boxes_remove.html"
+    form_class = BoxCountForm
+    task_name = "cull_box_datas"
 
-    def post(self, request, *args, **kwargs):
-        num_boxes = int(request.POST.get("num_boxes"))
-        render_client = Render()
-        task_run = render_client.workflows.start_task(
-            _get_task_slug("cull_box_datas"), [num_boxes])
-        return render(request, self.template_name, {"task_run": task_run})
+    def get_task_input(self, form) -> list:
+        return [form.cleaned_data["num_boxes"]]
 
-class ConstraintsView(TemplateView):
+class ConstraintsView(StartTaskFormView):
     template_name = "wfdemo/constraints.html"
+    form_class = ConstraintsForm
+    task_name = "group_boxes"
 
-    def post(self, request, *args, **kwargs):
-        constraints_size = int(request.POST.get("constraints_size"))
-        constraints_volume = float(request.POST.get("constraints_volume"))
-        constraints_weight = float(request.POST.get("constraints_weight"))
-        constraints_surface_area = float(request.POST.get("constraints_surface_area"))
-        constraints_leeway = float(request.POST.get("constraints_leeway"))
-
+    def get_task_input(self, form) -> list:
+        data = form.cleaned_data
+        size = data["constraints_size"]
         constraints = GroupingConstraints(
-            group_size = constraints_size,
-            target_total_volume = constraints_volume * constraints_size,
-            target_total_mass = constraints_weight * constraints_size,
-            target_total_surface_area = constraints_surface_area * constraints_size,
-            leeway = constraints_leeway
+            group_size = size,
+            target_total_volume = data["constraints_volume"] * size,
+            target_total_mass = data["constraints_weight"] * size,
+            target_total_surface_area = data["constraints_surface_area"] * size,
+            leeway = data["constraints_leeway"]
         )
-
-        render_client = Render()
-        details = render_client.workflows.start_task(
-            _get_task_slug("group_boxes"), [asdict(constraints)]
-        )
-
-        return render(request, self.template_name, {"task_run": details})
+        return [asdict(constraints)]
 
 class ShowBoxesView(TemplateView):
     template_name = "wfdemo/boxes_list.html"

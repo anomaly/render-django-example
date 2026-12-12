@@ -159,14 +159,15 @@ class AddBoxesView(TemplateView):
 
     Your web server instance needs access to a [Render API key](https://render.com/docs/api-keys).
 
-The `_get_task_slug` helper prefixes the task name with the workflow service's name when running on Render:
+The `_get_task_slug` helper prefixes the task name with the workflow slug when running on Render.
+Render can add a suffix to the slug, so the Blueprint sets `WORKFLOW_SLUG` on the web service from the workflow service:
 
 ```python
 def _get_task_slug(task_name: str) -> str:
     """Return the identifier used to start a workflow task.
     """
-    if not settings.DEBUG:
-        return f"django-render-demo-workflows/{task_name}"
+    if settings.WORKFLOW_SLUG:
+        return f"{settings.WORKFLOW_SLUG}/{task_name}"
     return task_name
 ```
 
