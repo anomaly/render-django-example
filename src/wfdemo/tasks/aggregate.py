@@ -180,7 +180,7 @@ async def group_boxes(_: TaskContext, _constraints: GroupingConstraints) -> tupl
                     remove_group(boxes, group_candidate_incides)
                     did_succeed = True
 
-                    logfire.info(f"Successfully grouped in iteration #{iteration_count}")
+                    logfire.info("Successfully grouped.", iteration_num=iteration_count)
                     break
                 else:
                     if len(boxes) == group_size:
@@ -191,13 +191,13 @@ async def group_boxes(_: TaskContext, _constraints: GroupingConstraints) -> tupl
 
             # If we couldn't find a single good grouping, put them all in the outliers.
             if did_succeed == False:
-                logfire.info(f"Failed to group in iteration #{iteration_count}")
+                logfire.info("Failed to group!", iteration_num=iteration_count)
                 
                 remove_group(boxes, group_candidate_incides)
                 outliers.extend(group_candidate)
         
         iteration_count += 1
-        logfire.info(f"Completed iteration #{iteration_count}")
+        logfire.info("Completed iteration.", iteration_num=iteration_count)
 
     logfire.info("Finished grouping boxes")
     

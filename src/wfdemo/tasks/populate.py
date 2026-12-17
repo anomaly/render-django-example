@@ -30,7 +30,7 @@ async def populate_box() -> Box:
 @app.task
 async def populate_dimensions_measurement(ctx: TaskContext, box_id: int) -> list[DimensionsMeasurement]:
     """Creates dummy data for a dimensions measurement."""
-    with logfire.span("populate_dimensions_measurement"):
+    with logfire.span("populate_dimensions_measurement", box_id=box_id):
         logfire.info("Populating dimensions measurement")
 
         box = await sync_to_async(Box.objects.get)(pk=box_id)
@@ -50,7 +50,7 @@ async def populate_weight_measurement(ctx: TaskContext, box_id: int) -> list[Wei
 
     box = await sync_to_async(Box.objects.get)(pk=box_id)
     
-    with logfire.span("populate_weight_measurement"):
+    with logfire.span("populate_weight_measurement", box_id=box_id):
         logfire.info("Populating weight measurement")
         await sync_to_async(WeightMeasurement.objects.create)(
             box=box,
@@ -73,9 +73,11 @@ async def populate_box_datas(ctx: TaskContext, num_boxes: int):
             tasks.append(ctx.run(populate_dimensions_measurement, box.id))
             tasks.append(ctx.run(populate_weight_measurement, box.id))
 
-            logfire.info("Populated and saved box data", num_boxes=num_boxes)
+        logfire.info("Dispatched measurement tasks", num_boxes=num_boxes, num_measurement_tasks=len(tasks))
 
         await asyncio.gather(*tasks)
+
+        logfire.info("Finished populating box data")
 
 def _cull_box_datas(num_boxes: int):
     with logfire.span("Delete box records"):
