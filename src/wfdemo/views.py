@@ -33,6 +33,15 @@ class RemoveBoxesView(TemplateView):
 class ConstraintsView(TemplateView):
     template_name = "wfdemo/constraints.html"
 
+class ShowBoxesView(TemplateView):
+    template_name = "wfdemo/boxes_list.html"
+
+    def get_context_data(self, **kwargs):
+        return {"boxes": Box.objects.all()}
+
+class GroupBoxesView(TemplateView):
+    template_name = "wfdemo/boxes_group_list.html"
+
     def post(self, request, *args, **kwargs):
         constraints_size = int(request.POST.get("constraints_size"))
         constraints_volume = float(request.POST.get("constraints_volume"))
@@ -54,12 +63,6 @@ class ConstraintsView(TemplateView):
         )
 
         return render(request, self.template_name, {"task_run": details})
-
-class ShowBoxesView(TemplateView):
-    template_name = "wfdemo/boxes_list.html"
-
-    def get_context_data(self, **kwargs):
-        return {"boxes": Box.objects.all()}
 
 class Rootview(TemplateView):
     template_name = "wfdemo/index.html"

@@ -156,32 +156,50 @@ async def group_boxes(_: TaskContext, _constraints: GroupingConstraints) -> tupl
         return (boxes, [])
 
     MAX_ATTEMPTS = 100
-    
+
+    iteration_count = 0
     groups: list[BoxGroup] = []
     outliers: list[Box] = []
 
-    while len(boxes) >= group_size:
-        # Start the candidates off at the first N
-        group_candidate_incides = list(range(group_size))
-        group_candidate = [boxes[idx] for idx in group_candidate_incides]
+    with logfire.span("Grouping boxes", num_boxes=len(boxes)):
+        logfire.info("Grouping with constraints: ", group_size=constraints.group_size, target_total_volume=constraints.target_total_volume, target_total_mass=constraints.target_total_mass, target_total_surface_area=constraints.target_total_surface_area, leeway=constraints.leeway)
+        
+        while len(boxes) >= group_size:
+            # Start the candidates off at the first N
+            group_candidate_incides = list(range(group_size))
+            group_candidate = [boxes[idx] for idx in group_candidate_incides]
 
-        for _ in range(MAX_ATTEMPTS):
-            worst_candidate_idx = evaluate_group_candidate(group_candidate, constraints)
+            did_succeed = False
+            for _ in range(MAX_ATTEMPTS):
+                worst_candidate_idx = evaluate_group_candidate(group_candidate, constraints)
 
-            if worst_candidate_idx == None:
-                groups.append(group_candidate)
-                remove_group(boxes, group_candidate_incides)
-                break
-            else:
-                if len(boxes) == group_size:
-                    # Special case where there are no alternatives.
+                if worst_candidate_idx == None:
+                    # All boxes are within constraints!
+                    # Add as new group.
+                    groups.append(group_candidate)
+                    remove_group(boxes, group_candidate_incides)
+                    did_succeed = True
+
+                    logfire.info(f"Successfully grouped in iteration #{iteration_count}")
                     break
-                # Remove the worst fit in the group, and look for another.
-                resample_box(boxes, group_candidate, group_candidate_incides, worst_candidate_idx)
+                else:
+                    if len(boxes) == group_size:
+                        # There are no alternatives to look for.
+                        break
+                    # Remove the worst fit in the group, and look for another.
+                    resample_box(boxes, group_candidate, group_candidate_incides, worst_candidate_idx)
 
-        # If we couldn't find a single good grouping, put them all in the outliers.
-        remove_group(boxes, group_candidate_incides)
-        outliers.extend(group_candidate)
+            # If we couldn't find a single good grouping, put them all in the outliers.
+            if did_succeed == False:
+                logfire.info(f"Failed to group in iteration #{iteration_count}")
+                
+                remove_group(boxes, group_candidate_incides)
+                outliers.extend(group_candidate)
+        
+        iteration_count += 1
+        logfire.info(f"Completed iteration #{iteration_count}")
+
+    logfire.info("Finished grouping boxes")
     
     # Put any leftovers in the outliers
     outliers.extend(boxes)

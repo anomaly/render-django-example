@@ -1,16 +1,6 @@
 <h2 class="text-2xl">Boxes ({{ boxes|length }})</h2>
 
 <ul>
-    {% for group in groups %}
-        <div>
-            {% for box in group.boxes %}
-                <li>
-                    {{ box.product_name}}
-                </li>
-            {% endfor %}
-        </div>
-    {% endfor %}
-    
     {% for box in boxes %}
     <li>
         {{ box.product_name }}
