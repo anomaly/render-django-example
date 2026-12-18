@@ -12,7 +12,7 @@ The following approach lets you run Render Workflows with full access to the Dja
 
 Some work takes too long to run inside a web request, such as creating thousands of database rows or processing data in batches. Render Workflows runs this work as tasks on separate compute, so your web service can respond right away. A task can start subtasks, which Render runs in parallel and can retry when they fail.
 
-To demonstrate this, we built a Django app that models a warehouse full of boxes. You can add boxes, remove boxes, and group boxes by constraints such as volume and weight. Each action in the web interface starts a workflow task run. For example, adding boxes starts a task that creates the boxes, then starts two subtasks for each box to create its measurements.
+To demonstrate this, we built a Django app that models a warehouse full of boxes. You can add and remove boxes, and group them by constraints such as volume and weight. Each action in the web interface starts a workflow task run. For example, adding boxes starts a task that creates each box, then two subtasks per box to create its measurements.
 
 ## Design
 
@@ -137,7 +137,7 @@ class Command(BaseCommand):
 
 ## Putting it together
 
-We use a wrapper shell script to launch the Django command via `uv`. `uv run` runs the command in the project's virtual environment, and `manage.py` loads the settings module that `DJANGO_SETTINGS_MODULE` names. As shown in the Blueprint below, the build step for the workflows restores packages using `uv sync --frozen`.
+We use a wrapper shell script to launch the Django command via `uv run`, which executes it in the project's virtual environment. `manage.py` then loads the settings module that `DJANGO_SETTINGS_MODULE` names. As the [Blueprint]() below shows, the workflow's build step restores packages with `uv sync --frozen`.
 
 ```sh
 #!/usr/bin/env bash
@@ -150,24 +150,24 @@ uv run python src/manage.py render_workflows_worker
 
 The Render Blueprint then uses the shell script as the `startCommand`.
 
-To ensure Django has the same context as the web application, verify that the workflow service has access to the database connection, secrets, and connection strings (e.g., a key-value store). In this Blueprint, the `django-render-demo` environment group provides `DJANGO_SETTINGS_MODULE` and `SECRET_KEY`, and `DATABASE_URL` comes from the database.
+To ensure Django has the same context as the web application, verify that the workflow service has access to the database connection, secrets, and connection strings (e.g., a [Render Key Value](https://render.com/docs/key-value) datastore). In this Blueprint, the `django-render-demo` [environment group](https://render.com/docs/configure-environment-variables#environment-groups) provides `DJANGO_SETTINGS_MODULE` and `SECRET_KEY`, and `DATABASE_URL` comes from the database.
 
 ```yaml
-  - type: workflow
-    name: django-render-demo-workflows
-    runtime: python
-    region: singapore
-    repo: https://github.com/anomaly/render-django-example.git
-    buildCommand: "uv sync --frozen"
-    startCommand: "./bin/run_workflows.sh"
-    envVars:
-      - fromGroup: django-render-demo
-      - key: PYTHON_VERSION
-        value: 3.14.3
-      - key: DATABASE_URL
-        fromDatabase:
-          name: django-render-demo-db
-          property: connectionString
+- type: workflow
+  name: django-render-demo-workflows
+  runtime: python
+  region: singapore
+  repo: https://github.com/anomaly/render-django-example.git
+  buildCommand: "uv sync --frozen"
+  startCommand: "./bin/run_workflows.sh"
+  envVars:
+    - fromGroup: django-render-demo
+    - key: PYTHON_VERSION
+      value: 3.14.3
+    - key: DATABASE_URL
+      fromDatabase:
+        name: django-render-demo-db
+        property: connectionString
 ```
 
 ## Kicking off the workflows from Django views
@@ -208,8 +208,8 @@ The form validates `num_boxes` before the task starts. The version in the reposi
 `Render()` reads a [Render API key](https://render.com/docs/api-keys) from the `RENDER_API_KEY` environment variable. The Blueprint declares this variable on the web service with `sync: false`, so the Dashboard asks you for the value when you create the Blueprint:
 
 ```yaml
-      - key: RENDER_API_KEY
-        sync: false
+- key: RENDER_API_KEY
+  sync: false
 ```
 
 ### Task identifiers
@@ -231,9 +231,9 @@ def _get_task_slug(task_name: str) -> str:
 Use the task name alone only in local development. `base.py` sets `WORKFLOW_SLUG` to `None` for local development, and `render.py` reads it from the environment. Render can add a suffix to the workflow slug, so the Blueprint sets `WORKFLOW_SLUG` on the web service from the workflow service:
 
 ```yaml
-      - key: WORKFLOW_SLUG
-        fromService:
-          type: workflow
-          name: django-render-demo-workflows
-          property: slug
+- key: WORKFLOW_SLUG
+  fromService:
+    type: workflow
+    name: django-render-demo-workflows
+    property: slug
 ```
