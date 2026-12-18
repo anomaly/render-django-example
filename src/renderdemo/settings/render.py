@@ -63,7 +63,8 @@ ANYMAIL = {
 }
 
 # Render can add a suffix to the workflow slug, so read it from the environment.
-WORKFLOW_SLUG = os.environ["WORKFLOW_SLUG"]
+# Only the web service sets this variable, because only it starts task runs.
+WORKFLOW_SLUG = os.environ.get("WORKFLOW_SLUG")
 
 # Send log records, including request errors, to the console so they
 # show in the Render logs. Django drops them by default when DEBUG is False.
