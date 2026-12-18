@@ -15,19 +15,15 @@ DEBUG = False
 # From Render environment variables
 SECRET_KEY = os.environ.get("SECRET_KEY")
 
+# Render sets these variables only on web services and static sites. The
+# "or" fallback also covers a variable that exists but is empty.
 ALLOWED_HOSTS = [
-    os.environ.get("RENDER_EXTERNAL_HOSTNAME", "anomaly.ltd"),
-    ".onrender.com",
+    os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "anomaly.ltd",
 ]
 
-# CSRF settings for development with ngrok
 CSRF_TRUSTED_ORIGINS = [
-    os.environ.get("RENDER_EXTERNAL_URL", "https://www.anomaly.ltd"),
-    "https://*.onrender.com",
+    os.environ.get("RENDER_EXTERNAL_URL") or "https://anomaly.ltd",
 ]
-
-if os.environ.get("RENDER_EXTERNAL_URL"):
-    CSRF_TRUSTED_ORIGINS.append(os.environ.get("RENDER_EXTERNAL_URL"))
 
 
 # This simple Django utility allows you to utilize the
