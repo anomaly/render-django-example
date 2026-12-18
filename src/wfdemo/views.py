@@ -19,8 +19,9 @@ def _get_task_slug(task_name: str) -> str:
     On Render, the identifier has the format "{workflow-slug}/{task-name}".
     Local development uses the task name only.
     """
-    if settings.WORKFLOW_SLUG:
-        return f"{settings.WORKFLOW_SLUG}/{task_name}"
+    workflow_slug = getattr(settings, "WORKFLOW_SLUG", None)
+    if workflow_slug:
+        return f"{workflow_slug}/{task_name}"
     return task_name
 
 class StartTaskFormView(FormView):

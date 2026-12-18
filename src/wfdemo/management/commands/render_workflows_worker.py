@@ -4,7 +4,7 @@ Django wrapper for render workflow
 """
 
 from django.core.management.base import BaseCommand
-from render_sdk import Workflows
+from render import Workflows
 
 from wfdemo.tasks.aggregate import app as aggregate_app
 from wfdemo.tasks.populate import app as populate_app
