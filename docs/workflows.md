@@ -6,11 +6,13 @@ The following approach lets you run Render Workflows with full access to the Dja
 
 !!! note
 
-    The code referenced in this section can be found in the `wfdemo` app in `src/wfdemo`.
+    The code referenced in this section is in the [`wfdemo` app](https://github.com/anomaly/render-django-example/tree/master/src/wfdemo).
 
-## Problem domain
+## Why use Workflows
 
-To demonstrate Render Workflows, we created a simple Django app that models a warehouse full of boxes. This application allows you to populate the warehouse with boxes, remove boxes, and reorganize those boxes using various constraints. Each action in the web interface triggers a workflow run, which uses a combination of tasks and subtasks.
+Some work takes too long to run inside a web request, such as creating thousands of database rows or processing data in batches. Render Workflows runs this work as tasks on separate compute, so your web service can respond right away. A task can start subtasks, which Render runs in parallel and can retry when they fail.
+
+To demonstrate this, we built a Django app that models a warehouse full of boxes. You can add boxes, remove boxes, and group boxes by constraints such as volume and weight. Each action in the web interface starts a workflow task run. For example, adding boxes starts a task that creates the boxes, then starts two subtasks for each box to create its measurements.
 
 ## Design
 
@@ -18,38 +20,64 @@ In this example, we demonstrate a workflow setup that lets you define multiple W
 
 We then use a custom Django command to start the Workflows app so that tasks register automatically once they're deployed to Render.
 
+The examples use version 1.x of the [Render Python SDK](https://render.com/docs/workflows-sdk-python#install). Install it with `pip install render` and import it as `render`.
+
 ## Defining workflows and tasks
 
-In this example, our `tasks` package contains two modules: `populate` and `aggregate`. Each module defines a Render Workflows app and attaches tasks to it.
+In this example, our `tasks` package contains two modules: `populate` and `aggregate`. Each module defines a Render Workflows app and attaches tasks to it. The `populate` module creates boxes and their measurements:
 
 ```python
+import asyncio
+import math
+import random
+
 from asgiref.sync import sync_to_async
+from faker import Faker
+from render import TaskContext, Workflows
 
-from render_sdk import (
-    TaskContext,
-    Workflows,
-)
+from wfdemo.models import Box, DimensionsMeasurement, WeightMeasurement
 
+fake = Faker()
 app = Workflows()
 
-async def populate_box() -> Box:
-    """Creates dummy data for a box."""
-    return Box(
-        product_name=fake.word(),
-        company=fake.company()
+
+def populate_box() -> Box:
+    """Creates an unsaved box with dummy data."""
+    return Box(product_name=fake.word(), company=fake.company())
+
+
+@app.task
+async def populate_dimensions_measurement(ctx: TaskContext, box_id: int):
+    """Creates a random dimensions measurement for a box."""
+    box = await sync_to_async(Box.objects.get)(pk=box_id)
+    scale_factor = math.exp(random.gauss(1, 2))
+    await sync_to_async(DimensionsMeasurement.objects.create)(
+        box=box,
+        width_m=random.uniform(0.75, 1.25) * scale_factor,
+        height_m=random.uniform(0.75, 1.25) * scale_factor,
+        length_m=random.uniform(0.75, 1.25) * scale_factor,
     )
+
+
+@app.task
+async def populate_weight_measurement(ctx: TaskContext, box_id: int):
+    """Creates a random weight measurement for a box."""
+    box = await sync_to_async(Box.objects.get)(pk=box_id)
+    await sync_to_async(WeightMeasurement.objects.create)(
+        box=box,
+        mass_kg=random.gauss(5, 2.5),
+    )
+
 
 @app.task
 async def populate_box_datas(ctx: TaskContext, num_boxes: int):
     """Creates dummy data for a specified number of boxes in the database."""
-    # with logfire.span("Populating box data"):
-    #     logfire.info("Populating box datas", num_boxes=num_boxes)
-    boxes = [await populate_box() for _ in range(num_boxes)]
+    boxes = [populate_box() for _ in range(num_boxes)]
 
     # Create the boxes themselves
     await sync_to_async(Box.objects.bulk_create)(boxes)
 
-    # Create the box measurements
+    # Start two subtasks per box to create its measurements
     tasks = []
     for box in boxes:
         tasks.append(ctx.run(populate_dimensions_measurement, box.id))
@@ -58,11 +86,19 @@ async def populate_box_datas(ctx: TaskContext, num_boxes: int):
     await asyncio.gather(*tasks)
 ```
 
-Because Render Workflows tasks run asynchronously, you must use `sync_to_async` to execute synchronous code such as Django ORM operations. In the example above, we create several `Box` objects and bulk insert them:
+`populate_box_datas` starts its subtasks with `ctx.run` and awaits them together with `asyncio.gather`, so it must be an `async def` function. Django raises `SynchronousOnlyOperation` if you call the synchronous ORM from async code, so the task wraps each ORM call in `sync_to_async`:
 
 ```python
 await sync_to_async(Box.objects.bulk_create)(boxes)
 ```
+
+Django 4.1 and later also has async versions of ORM methods, which work without the wrapper:
+
+```python
+await Box.objects.abulk_create(boxes)
+```
+
+You can also define a task as a plain `def` function. The SDK calls plain functions from inside its event loop, so you still need `sync_to_async` or the async ORM methods there.
 
 ## Aggregating the workflows
 
@@ -73,7 +109,7 @@ Next, we use [`Workflows.from_workflows`](https://render.com/docs/workflows-sdk-
     The following code snippets from the `render_workflows_worker` command are for illustrative purposes only.
 
 ```python
-from render_sdk import Workflows
+from render import Workflows
 
 from wfdemo.tasks.aggregate import app as aggregate_app
 from wfdemo.tasks.populate import app as populate_app
@@ -84,7 +120,7 @@ app = Workflows.from_workflows(
 )
 ```
 
-Finally, the command's `handle` method starts the app. Your deployment should run this Django command to register the tasks.
+Finally, the command's `handle` method starts the app. Your deployment should run this Django command to register the tasks. Because Django loads the settings before it runs the command, the tasks can use the ORM.
 
 ```python
 from django.core.management.base import BaseCommand
@@ -101,7 +137,7 @@ class Command(BaseCommand):
 
 ## Putting it together
 
-We use a wrapper shell script to launch the Django command via `uv`. Launching the command via `uv` ensures that the correct Python environment, dependencies, and Django context are properly loaded for the management command before starting the worker. As shown in the Blueprint below, the build step for the workflows simply restores packages using `uv sync --frozen`.
+We use a wrapper shell script to launch the Django command via `uv`. `uv run` runs the command in the project's virtual environment, and `manage.py` loads the settings module that `DJANGO_SETTINGS_MODULE` names. As shown in the Blueprint below, the build step for the workflows restores packages using `uv sync --frozen`.
 
 ```sh
 #!/usr/bin/env bash
@@ -114,7 +150,7 @@ uv run python src/manage.py render_workflows_worker
 
 The Render Blueprint then uses the shell script as the `startCommand`.
 
-To ensure Django has the same context as the web application, verify that the workflow service has access to the database connection, secrets, and connection strings (e.g., a key-value store).
+To ensure Django has the same context as the web application, verify that the workflow service has access to the database connection, secrets, and connection strings (e.g., a key-value store). In this Blueprint, the `django-render-demo` environment group provides `DJANGO_SETTINGS_MODULE` and `SECRET_KEY`, and `DATABASE_URL` comes from the database.
 
 ```yaml
   - type: workflow
@@ -140,37 +176,64 @@ You can trigger workflows from your Django views using the `Render` client. Beca
 
 ```python
 from django.shortcuts import render
+from django.views.generic import TemplateView
 from render import Render
+
+from wfdemo.forms import BoxCountForm
+
 
 class AddBoxesView(TemplateView):
     template_name = "wfdemo/boxes_add.html"
 
     def post(self, request, *args, **kwargs):
-        num_boxes = int(request.POST.get("num_boxes"))
-        # Careful not to call this variable render
-        # otherwise the template renderer will stop working
+        form = BoxCountForm(request.POST)
+        if not form.is_valid():
+            return render(request, self.template_name, {"form": form}, status=422)
+
         render_client = Render()
         task_run = render_client.workflows.start_task(
-            _get_task_slug("populate_box_datas"), [num_boxes])
-        return render(request, self.template_name, {"task_run": task_run})
+            _get_task_slug("populate_box_datas"), [form.cleaned_data["num_boxes"]]
+        )
+        return render(request, self.template_name, {"form": form, "task_run": task_run})
 ```
 
-!!! warning
-
-    Your web server instance needs access to a [Render API key](https://render.com/docs/api-keys).
-
-The `_get_task_slug` helper prefixes the task name with the workflow slug when running on Render.
-Render can add a suffix to the slug, so the Blueprint sets `WORKFLOW_SLUG` on the web service from the workflow service:
-
-```python
-def _get_task_slug(task_name: str) -> str:
-    """Return the identifier used to start a workflow task.
-    """
-    if settings.WORKFLOW_SLUG:
-        return f"{settings.WORKFLOW_SLUG}/{task_name}"
-    return task_name
-```
+The form validates `num_boxes` before the task starts. The version in the repository uses `FormView` and also shows an error if the Render API rejects the request.
 
 !!! warning
 
     Django provides a shortcut function named `render` to render templates and return HTTP responses. Avoid shadowing this shortcut by assigning the `Render` API client to a variable named `render`.
+
+### API key
+
+`Render()` reads a [Render API key](https://render.com/docs/api-keys) from the `RENDER_API_KEY` environment variable. The Blueprint declares this variable on the web service with `sync: false`, so the Dashboard asks you for the value when you create the Blueprint:
+
+```yaml
+      - key: RENDER_API_KEY
+        sync: false
+```
+
+### Task identifiers
+
+On Render, a task identifier has the format `{workflow-slug}/{task-name}`. The `_get_task_slug` helper adds the workflow slug to the task name whenever the `WORKFLOW_SLUG` setting has a value:
+
+```python
+from django.conf import settings
+
+
+def _get_task_slug(task_name: str) -> str:
+    """Return the identifier used to start a workflow task."""
+    workflow_slug = getattr(settings, "WORKFLOW_SLUG", None)
+    if workflow_slug:
+        return f"{workflow_slug}/{task_name}"
+    return task_name
+```
+
+Use the task name alone only in local development. `base.py` sets `WORKFLOW_SLUG` to `None` for local development, and `render.py` reads it from the environment. Render can add a suffix to the workflow slug, so the Blueprint sets `WORKFLOW_SLUG` on the web service from the workflow service:
+
+```yaml
+      - key: WORKFLOW_SLUG
+        fromService:
+          type: workflow
+          name: django-render-demo-workflows
+          property: slug
+```
