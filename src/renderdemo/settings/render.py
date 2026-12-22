@@ -15,19 +15,15 @@ DEBUG = False
 # From Render environment variables
 SECRET_KEY = os.environ.get("SECRET_KEY")
 
+# Render sets these variables only on web services and static sites. The
+# "or" fallback also covers a variable that exists but is empty.
 ALLOWED_HOSTS = [
-    os.environ.get("RENDER_EXTERNAL_HOSTNAME", "anomaly.ltd"),
-    ".onrender.com",
+    os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "anomaly.ltd",
 ]
 
-# CSRF settings for development with ngrok
 CSRF_TRUSTED_ORIGINS = [
-    os.environ.get("RENDER_EXTERNAL_URL", "https://www.anomaly.ltd"),
-    "https://*.onrender.com",
+    os.environ.get("RENDER_EXTERNAL_URL") or "https://anomaly.ltd",
 ]
-
-if os.environ.get("RENDER_EXTERNAL_URL"):
-    CSRF_TRUSTED_ORIGINS.append(os.environ.get("RENDER_EXTERNAL_URL"))
 
 
 # This simple Django utility allows you to utilize the
@@ -67,7 +63,8 @@ ANYMAIL = {
 }
 
 # Render can add a suffix to the workflow slug, so read it from the environment.
-WORKFLOW_SLUG = os.environ["WORKFLOW_SLUG"]
+# Only the web service sets this variable, because only it starts task runs.
+WORKFLOW_SLUG = os.environ.get("WORKFLOW_SLUG")
 
 # Send log records, including request errors, to the console so they
 # show in the Render logs. Django drops them by default when DEBUG is False.

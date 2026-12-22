@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import random
 
 import logfire
-from render_sdk import TaskContext, Workflows
+from render import TaskContext, Workflows
 
 from wfdemo.models import Box, BoxGroup, DimensionMeasurementGroup, DimensionsMeasurement, WeightMeasurementGroup
 
